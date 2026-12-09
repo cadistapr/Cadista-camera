@@ -88,8 +88,9 @@ input[type=range]{width:58%;accent-color:var(--yellow)}
 <script>
 const $=id=>document.getElementById(id),video=document.createElement('video');video.playsInline=true;video.muted=true;
 const canvas=$('screen'),ctx=canvas.getContext('2d');
-let stream=null,model=null,aiOn=false,recorder=null,recStream=null,chunks=[],raf=0,detecting=false;
-let target={x:.5,y:.5},smooth={x:.5,y:.5},lastBall=0,lastDetect=0,zoom=1.5,appliedZoom=1.5;
+let stream=null,model=null,modelPromise=null,aiOn=false,recorder=null,recStream=null,chunks=[],raf=0,detecting=false;
+const detectCanvas=document.createElement('canvas'),detectCtx=detectCanvas.getContext('2d',{willReadFrequently:true});
+let target={x:.5,y:.5},smooth={x:.5,y:.5},lastBall=0,zoom=1.5,appliedZoom=1.5;
 let elapsed=0,running=false,startedAt=0,clockInterval=null,marks=[],recordInterval=null,recordStarted=0;
 const elapsedNow=()=>running?elapsed+(Date.now()-startedAt)/1000:elapsed;
 const stamp=()=>{let s=Math.floor(elapsedNow());return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
@@ -116,37 +117,64 @@ async function startCamera(){
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:true});
   video.srcObject=stream;await video.play();canvas.width=1280;canvas.height=720;$('placeholder').style.display='none';
   $('ai').disabled=false;$('record').disabled=false;$('stop').disabled=false;$('mark').disabled=false;status('Cámara activa',true);
-  draw();try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch(e){}
+  draw();
+  // Precarga el modelo en segundo plano mientras se prepara la cámara.
+  loadDetectionModel().catch(e=>console.warn('Precarga IA:',e));
+  try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch(e){}
  }catch(e){$('start').disabled=false;status('No se pudo abrir la cámara');alert('Permite cámara y micrófono. Abre la app desde HTTPS. '+e.message)}
+}
+async function loadDetectionModel(){
+ if(model)return model;
+ if(!modelPromise){
+  modelPromise=(async()=>{
+   // WebGL suele acelerar la inferencia en móviles compatibles.
+   try{await tf.setBackend('webgl')}catch(e){}
+   await tf.ready();
+   const loaded=await cocoSsd.load({base:'lite_mobilenet_v2'});
+   model=loaded;
+   return model;
+  })().catch(e=>{modelPromise=null;throw e});
+ }
+ return modelPromise;
 }
 async function toggleAI(){
  if(aiOn){aiOn=false;$('ai').textContent='Iniciar seguimiento IA';$('aiStatus').textContent='Desactivada';$('message').textContent='Seguimiento desactivado.';return}
- $('ai').disabled=true;$('aiStatus').textContent='Cargando…';$('message').textContent='Cargando modelo de detección; la primera vez necesita Internet.';
+ $('ai').disabled=true;$('aiStatus').textContent='Preparando IA…';$('message').textContent='La cámara está precargando el modelo. La primera carga necesita Internet.';
  try{
-  if(!model){await tf.ready();model=await cocoSsd.load({base:'lite_mobilenet_v2'})}
-  aiOn=true;$('ai').textContent='Desactivar seguimiento IA';$('aiStatus').textContent='Buscando balón';$('message').textContent='La IA analiza la imagen y busca el balón.';detectLoop();
+  await loadDetectionModel();
+  // Prepara el tamaño reducido y realiza una inferencia de calentamiento.
+  const w=640,h=Math.max(240,Math.round(640*(video.videoHeight/video.videoWidth||9/16)));
+  detectCanvas.width=w;detectCanvas.height=h;detectCtx.drawImage(video,0,0,w,h);
+  await model.detect(detectCanvas,10,.15);
+  aiOn=true;$('ai').textContent='Desactivar seguimiento IA';$('aiStatus').textContent='Buscando balón';$('message').textContent='Detección rápida activada: análisis reducido para reaccionar antes.';detectLoop();
  }catch(e){$('aiStatus').textContent='Error';$('message').textContent='No se pudo cargar la IA. Comprueba Internet e inténtalo de nuevo.';console.error(e)}
  $('ai').disabled=false;
 }
 async function detectLoop(){
- if(!aiOn||!stream)return;
- if(Date.now()-lastDetect>180){
-  lastDetect=Date.now();
-  try{
-   const predictions=await model.detect(video);
-   const balls=predictions.filter(p=>p.class==='sports ball'&&p.score>.20).sort((a,b)=>b.score-a.score);
-   if(balls.length){
-    const b=balls[0].bbox;target.x=(b[0]+b[2]/2)/video.videoWidth;target.y=(b[1]+b[3]/2)/video.videoHeight;lastBall=Date.now();
-    $('ballStatus').textContent='Detectado · '+Math.round(balls[0].score*100)+'%';$('aiStatus').textContent='Siguiendo balón';
-    if($('auto').checked){const fraction=b[2]/video.videoWidth;const desired=Math.max(1.15,Math.min(2.4,.035/Math.max(.012,fraction)));appliedZoom+=(desired-appliedZoom)*.13}
-    $('message').textContent='Balón localizado: el encuadre sigue su posición.';
-   }else if(Date.now()-lastBall>1500){
-    $('ballStatus').textContent='Buscando…';$('aiStatus').textContent='Balón no localizado';$('message').textContent='No se ve el balón. Se mantiene el último encuadre hasta volver a detectarlo.';
-   }
-  }catch(e){console.warn(e)}
+ if(!aiOn||!stream||detecting)return;
+ detecting=true;
+ try{
+  const w=640,h=Math.max(240,Math.round(640*(video.videoHeight/video.videoWidth||9/16)));
+  if(detectCanvas.width!==w||detectCanvas.height!==h){detectCanvas.width=w;detectCanvas.height=h}
+  detectCtx.drawImage(video,0,0,w,h);
+  // Analiza un fotograma pequeño y limita las cajas para reducir carga en el móvil.
+  const predictions=await model.detect(detectCanvas,12,.15);
+  const balls=predictions.filter(p=>p.class==='sports ball'&&p.score>.15).sort((a,b)=>b.score-a.score);
+  if(balls.length){
+   const b=balls[0].bbox;target.x=(b[0]+b[2]/2)/w;target.y=(b[1]+b[3]/2)/h;lastBall=Date.now();
+   $('ballStatus').textContent='Detectado · '+Math.round(balls[0].score*100)+'%';$('aiStatus').textContent='Siguiendo balón';
+   if($('auto').checked){const fraction=b[2]/w;const desired=Math.max(1.15,Math.min(2.4,.035/Math.max(.012,fraction)));appliedZoom+=(desired-appliedZoom)*.20}
+   $('message').textContent='Balón localizado: el encuadre sigue su posición.';
+  }else if(Date.now()-lastBall>1000){
+   $('ballStatus').textContent='Buscando…';$('aiStatus').textContent='Balón no localizado';$('message').textContent='Buscando el balón en cada fotograma disponible.';
+  }
+ }catch(e){console.warn(e)}
+ finally{
+  detecting=false;
+  smooth.x+=(target.x-smooth.x)*.24;smooth.y+=(target.y-smooth.y)*.24;
+  // Sin espera fija: vuelve a analizar en cuanto termina la inferencia.
+  if(aiOn)setTimeout(detectLoop,5);
  }
- smooth.x+=(target.x-smooth.x)*.14;smooth.y+=(target.y-smooth.y)*.14;
- if(aiOn)setTimeout(detectLoop,35);
 }
 function startTimer(){if(!running){running=true;startedAt=Date.now();clockInterval=setInterval(updateClock,200)}}
 function pauseTimer(){if(running){elapsed=elapsedNow();running=false;clearInterval(clockInterval);updateClock()}}
