@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071b2b">
+<title>CADISTA AI CAM · Seguimiento del balón</title>
+<style>
+:root{--bg:#061827;--panel:#102b40;--line:#29485e;--yellow:#f4d21f;--white:#f5f7fa;--muted:#a9bac8;--green:#22c55e;--red:#dc2626}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.brand{font-size:19px;font-weight:950;letter-spacing:.6px}.brand span{color:var(--yellow)}.sub{font-size:10px;color:var(--muted);letter-spacing:1.5px}
+main{max-width:950px;margin:auto;padding:12px;display:grid;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px}
+.viewer{background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;aspect-ratio:16/9;display:grid;place-items:center}
+canvas{width:100%;height:100%;display:block}.placeholder{position:absolute;text-align:center;padding:20px;color:#d3dce4}.placeholder b{display:block;color:var(--yellow);font-size:20px;margin-bottom:7px}
+.pill{position:absolute;top:9px;left:9px;background:#071b2bdc;border:1px solid #466174;border-radius:30px;padding:6px 9px;font-size:11px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#94a3b8;margin-right:5px}.dot.live{background:var(--green);box-shadow:0 0 8px var(--green)}
+.rec{position:absolute;top:9px;right:9px;background:#991b1b;border-radius:30px;padding:6px 9px;font-size:11px;display:none}
+h2{font-size:14px;color:var(--yellow);margin:0 0 10px;letter-spacing:.5px}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+button{border:0;border-radius:10px;padding:12px 9px;font-size:14px;font-weight:800;background:var(--yellow);color:#101820}
+button.secondary{background:#29475d;color:white}button.red{background:#b91c1c;color:white}button.green{background:#166534;color:white}button:disabled{opacity:.42}
+.clock{font-size:38px;font-weight:950;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:1px;margin:2px 0 10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;margin:10px 0}
+input[type=range]{width:58%;accent-color:var(--yellow)}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{background:#0a2132;border-radius:10px;padding:9px}.metric strong{display:block;font-size:13px}.metric span{font-size:10px;color:var(--muted)}
+.events{display:grid;gap:6px;max-height:230px;overflow:auto}.event{background:#0a2132;border-radius:8px;padding:9px;display:flex;justify-content:space-between;gap:8px;font-size:12px}.event time{color:var(--yellow);font-variant-numeric:tabular-nums}
+.small{font-size:11px;color:var(--muted);line-height:1.5}
+@media(min-width:760px){main{grid-template-columns:1.4fr .8fr;align-items:start}.viewer{grid-column:1}.right{grid-column:2;grid-row:1 / span 3}.log{grid-column:1}}
+</style>
+</head>
+<body>
+<header><div><div class="brand">CADISTA <span>AI CAM</span></div><div class="sub">SEGUIMIENTO AUTOMÁTICO DEL BALÓN</div></div><div style="font-size:10px;color:var(--muted);text-align:right">MODO FÚTBOL</div></header>
+<main>
+<section class="viewer">
+ <canvas id="screen" width="1280" height="720"></canvas>
+ <div class="placeholder" id="placeholder"><b>CADISTA AI CAM</b>Coloca el móvil en horizontal y pulsa «Activar cámara».</div>
+ <div class="pill"><i class="dot" id="dot"></i><span id="status">Cámara apagada</span></div>
+ <div class="rec" id="rec">● REC <span id="recTime">00:00</span></div>
+</section>
+<section class="right">
+ <div class="panel">
+  <h2>CÁMARA Y SEGUIMIENTO DEL BALÓN</h2>
+  <div class="buttons">
+   <button id="start">Activar cámara</button>
+   <button class="secondary" id="ai" disabled>Iniciar seguimiento IA</button>
+   <button class="secondary" id="record" disabled>● Grabar partido</button>
+   <button class="red" id="stop" disabled>Apagar cámara</button>
+  </div>
+  <div class="row"><label for="zoom">Encuadre / zoom manual</label><input id="zoom" type="range" min="1" max="3" step=".1" value="1.5"><b id="zoomVal">1.5×</b></div>
+  <label class="row" style="justify-content:flex-start"><input type="checkbox" id="auto" checked> Encuadre automático siguiendo el balón</label>
+  <div class="metrics">
+   <div class="metric"><strong id="aiStatus">Desactivada</strong><span>Estado IA</span></div>
+   <div class="metric"><strong id="ballStatus">Sin detección</strong><span>Balón</span></div>
+  </div>
+  <p class="small" id="message">La IA busca únicamente el balón. Si deja de verlo, mantiene el último encuadre mientras vuelve a buscarlo.</p>
+  <p class="small">Para que funcione, el balón debe verse con suficiente tamaño. La detección puede fallar si está muy lejos, tapado o desenfocado.</p>
+ </div>
+ <div class="panel" style="margin-top:12px">
+  <h2>TEMPORIZADOR DEL PARTIDO</h2>
+  <div class="clock" id="clock">00:00</div>
+  <div class="buttons">
+   <button class="green" id="play">Iniciar</button><button class="secondary" id="pause">Pausar</button>
+   <button class="secondary" id="reset">Reiniciar</button><button class="secondary" id="half">Iniciar 2ª parte</button>
+  </div>
+  <p class="small">El reloj aparece en la grabación. Puedes pausarlo en el descanso y reiniciarlo al comenzar la segunda parte.</p>
+ </div>
+</section>
+<section class="panel log">
+ <h2>MARCAR EL MOMENTO DE UNA JUGADA</h2>
+ <button id="mark" style="width:100%" disabled>＋ MARCAR JUGADA AHORA</button>
+ <p class="small">Pulsa este botón cuando ocurra una jugada importante. Se guardará el minuto y segundo exactos del temporizador para localizarla después en el vídeo.</p>
+ <div class="row"><b>JUGADAS MARCADAS</b><span id="count">0</span></div>
+ <div class="events" id="events"><div class="small">Todavía no has marcado ninguna jugada.</div></div>
+ <div class="buttons" style="margin-top:9px">
+  <button class="secondary" id="export">Descargar tiempos</button>
+  <button class="secondary" id="clear">Borrar marcas</button>
+ </div>
+ <div id="download"></div>
+</section>
+<section class="panel log">
+ <h2>FUNCIONAMIENTO</h2>
+ <p class="small">La cámara graba el vídeo con el encuadre que va siguiendo el balón. El temporizador y las marcas de jugadas sirven para saber en qué momento ocurrió cada acción. La aplicación no detecta automáticamente goles ni clasifica jugadas: las marcas las haces tú pulsando el botón.</p>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),video=document.createElement('video');video.playsInline=true;video.muted=true;
+const canvas=$('screen'),ctx=canvas.getContext('2d');
+let stream=null,model=null,aiOn=false,recorder=null,recStream=null,chunks=[],raf=0,detecting=false;
+let target={x:.5,y:.5},smooth={x:.5,y:.5},lastBall=0,lastDetect=0,zoom=1.5,appliedZoom=1.5;
+let elapsed=0,running=false,startedAt=0,clockInterval=null,marks=[],recordInterval=null,recordStarted=0;
+const elapsedNow=()=>running?elapsed+(Date.now()-startedAt)/1000:elapsed;
+const stamp=()=>{let s=Math.floor(elapsedNow());return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function status(t,live=false){$('status').textContent=t;$('dot').classList.toggle('live',live)}
+function updateClock(){$('clock').textContent=stamp()}
+function draw(){
+ if(!stream)return;
+ const vw=video.videoWidth||1280,vh=video.videoHeight||720,ratio=16/9;
+ let cw=vw/appliedZoom,ch=cw/ratio;if(ch>vh){ch=vh/appliedZoom;cw=ch*ratio}
+ const sx=Math.max(0,Math.min(vw-cw,smooth.x*vw-cw/2)),sy=Math.max(0,Math.min(vh-ch,smooth.y*vh-ch/2));
+ ctx.drawImage(video,sx,sy,cw,ch,0,0,1280,720);
+ if(aiOn&&Date.now()-lastBall<1800){
+  const x=(target.x*vw-sx)/cw*1280,y=(target.y*vh-sy)/ch*720;
+  ctx.beginPath();ctx.arc(x,y,18,0,Math.PI*2);ctx.strokeStyle='#f4d21f';ctx.lineWidth=4;ctx.stroke();
+  ctx.fillStyle='#f4d21f';ctx.font='bold 18px system-ui';ctx.fillText('BALÓN',Math.min(1190,x+22),Math.max(25,y-15));
+ }
+ ctx.fillStyle='rgba(2,15,25,.82)';ctx.fillRect(1080,18,176,58);
+ ctx.fillStyle='#fff';ctx.font='bold 30px system-ui';ctx.textAlign='center';ctx.fillText(stamp(),1168,57);
+ raf=requestAnimationFrame(draw);
+}
+async function startCamera(){
+ try{
+  $('start').disabled=true;status('Solicitando cámara…');
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:true});
+  video.srcObject=stream;await video.play();canvas.width=1280;canvas.height=720;$('placeholder').style.display='none';
+  $('ai').disabled=false;$('record').disabled=false;$('stop').disabled=false;$('mark').disabled=false;status('Cámara activa',true);
+  draw();try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch(e){}
+ }catch(e){$('start').disabled=false;status('No se pudo abrir la cámara');alert('Permite cámara y micrófono. Abre la app desde HTTPS. '+e.message)}
+}
+async function toggleAI(){
+ if(aiOn){aiOn=false;$('ai').textContent='Iniciar seguimiento IA';$('aiStatus').textContent='Desactivada';$('message').textContent='Seguimiento desactivado.';return}
+ $('ai').disabled=true;$('aiStatus').textContent='Cargando…';$('message').textContent='Cargando modelo de detección; la primera vez necesita Internet.';
+ try{
+  if(!model){await tf.ready();model=await cocoSsd.load({base:'lite_mobilenet_v2'})}
+  aiOn=true;$('ai').textContent='Desactivar seguimiento IA';$('aiStatus').textContent='Buscando balón';$('message').textContent='La IA analiza la imagen y busca el balón.';detectLoop();
+ }catch(e){$('aiStatus').textContent='Error';$('message').textContent='No se pudo cargar la IA. Comprueba Internet e inténtalo de nuevo.';console.error(e)}
+ $('ai').disabled=false;
+}
+async function detectLoop(){
+ if(!aiOn||!stream)return;
+ if(Date.now()-lastDetect>180){
+  lastDetect=Date.now();
+  try{
+   const predictions=await model.detect(video);
+   const balls=predictions.filter(p=>p.class==='sports ball'&&p.score>.20).sort((a,b)=>b.score-a.score);
+   if(balls.length){
+    const b=balls[0].bbox;target.x=(b[0]+b[2]/2)/video.videoWidth;target.y=(b[1]+b[3]/2)/video.videoHeight;lastBall=Date.now();
+    $('ballStatus').textContent='Detectado · '+Math.round(balls[0].score*100)+'%';$('aiStatus').textContent='Siguiendo balón';
+    if($('auto').checked){const fraction=b[2]/video.videoWidth;const desired=Math.max(1.15,Math.min(2.4,.035/Math.max(.012,fraction)));appliedZoom+=(desired-appliedZoom)*.13}
+    $('message').textContent='Balón localizado: el encuadre sigue su posición.';
+   }else if(Date.now()-lastBall>1500){
+    $('ballStatus').textContent='Buscando…';$('aiStatus').textContent='Balón no localizado';$('message').textContent='No se ve el balón. Se mantiene el último encuadre hasta volver a detectarlo.';
+   }
+  }catch(e){console.warn(e)}
+ }
+ smooth.x+=(target.x-smooth.x)*.14;smooth.y+=(target.y-smooth.y)*.14;
+ if(aiOn)setTimeout(detectLoop,35);
+}
+function startTimer(){if(!running){running=true;startedAt=Date.now();clockInterval=setInterval(updateClock,200)}}
+function pauseTimer(){if(running){elapsed=elapsedNow();running=false;clearInterval(clockInterval);updateClock()}}
+function renderMarks(){
+ $('count').textContent=marks.length+' jugadas';$('events').replaceChildren();
+ if(!marks.length){$('events').innerHTML='<div class="small">Todavía no has marcado ninguna jugada.</div>';return}
+ marks.forEach((m,i)=>{const d=document.createElement('div');d.className='event';const t=document.createElement('time');t.textContent=m.time;const label=document.createElement('span');label.textContent='Jugada '+(i+1);d.append(t,label);$('events').append(d)});
+}
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function startRecord(){
+ if(!canvas.captureStream||!window.MediaRecorder){alert('Tu navegador no admite grabación desde esta aplicación. Prueba Chrome actualizado.');return}
+ recStream=canvas.captureStream(30);stream.getAudioTracks().forEach(t=>recStream.addTrack(t));chunks=[];
+ let mime='video/webm;codecs=vp9,opus';if(!MediaRecorder.isTypeSupported(mime))mime='video/webm';
+ try{recorder=new MediaRecorder(recStream,{mimeType:mime,videoBitsPerSecond:3500000})}catch(e){alert('No se pudo iniciar la grabación: '+e.message);return}
+ recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+ recorder.onstop=()=>{
+  const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='CADISTA_AI_CAM_'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.textContent='⬇ Guardar vídeo del partido';$('download').replaceChildren(a);
+  recStream?.getTracks().forEach(t=>t.stop());$('rec').style.display='none';$('record').textContent='● Grabar partido';$('record').classList.remove('red');clearInterval(recordInterval);
+ };
+ recorder.start(1000);recordStarted=Date.now();$('rec').style.display='block';$('record').textContent='■ Detener grabación';$('record').classList.add('red');
+ recordInterval=setInterval(()=>$('recTime').textContent=fmt(Math.floor((Date.now()-recordStarted)/1000)),500);
+}
+$('start').onclick=startCamera;$('ai').onclick=toggleAI;
+$('record').onclick=()=>{if(!recorder||recorder.state==='inactive')startRecord();else recorder.stop()};
+$('stop').onclick=()=>{
+ if(recorder&&recorder.state!=='inactive')recorder.stop();aiOn=false;if(raf)cancelAnimationFrame(raf);
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+ $('start').disabled=false;$('ai').disabled=true;$('record').disabled=true;$('stop').disabled=true;$('mark').disabled=true;
+ $('ai').textContent='Iniciar seguimiento IA';$('aiStatus').textContent='Desactivada';$('ballStatus').textContent='Sin detección';$('placeholder').style.display='block';status('Cámara apagada');
+};
+$('zoom').oninput=e=>{zoom=Number(e.target.value);appliedZoom=zoom;$('zoomVal').textContent=zoom.toFixed(1)+'×';$('auto').checked=false};
+$('auto').onchange=()=>{if(!$('auto').checked)appliedZoom=zoom};
+$('play').onclick=startTimer;$('pause').onclick=pauseTimer;
+$('reset').onclick=()=>{pauseTimer();elapsed=0;updateClock()};
+$('half').onclick=()=>{pauseTimer();elapsed=45*60;updateClock();startTimer()};
+$('mark').onclick=()=>{marks.push({time:stamp(),seconds:Math.floor(elapsedNow())});renderMarks()};
+$('clear').onclick=()=>{if(confirm('¿Borrar todas las marcas de jugadas?')){marks=[];renderMarks()}};
+$('export').onclick=()=>{
+ const lines=['CADISTA AI CAM · MARCAS DE JUGADAS','Tiempo de partido · minuto:segundo','',...marks.map((m,i)=>'Jugada '+(i+1)+' — '+m.time)];
+ const blob=new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='marcas_jugadas_CADISTA.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+if(!navigator.mediaDevices?.getUserMedia){$('start').disabled=true;status('Navegador no compatible')}
+</script>
+</body></html>
