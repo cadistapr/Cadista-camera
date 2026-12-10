@@ -22,3 +22,11 @@ LIMITACIONES IMPORTANTES
 - El detector continúa siendo COCO-SSD (clase «sports ball»), no un modelo entrenado específicamente para fútbol. Puede no detectar balones pequeños, lejanos, tapados o con movimiento borroso.
 - La velocidad real depende del móvil, la luz, la resolución de cámara y el rendimiento del navegador. No se garantiza detección instantánea.
 - Requiere internet para descargar TensorFlow.js y COCO-SSD la primera vez.
+
+
+MEJORA v2.4 - GRABACIÓN MÁS FLUIDA
+- Captura de cámara solicitada a 30 fps para reducir carga y calentamiento.
+- Grabación del recorte de salida a 30 fps.
+- Prioridad al códec VP8 frente a VP9 para reducir el coste de codificación en móviles.
+- Bitrate objetivo de 4 Mbps para equilibrar calidad y rendimiento.
+- La fluidez final depende del navegador, el hardware y la temperatura del dispositivo.

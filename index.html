@@ -37,7 +37,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
 </style>
 </head>
 <body>
-<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.3 CÁMARA DEPORTIVA AUTO</small></header>
+<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.4 GRABACIÓN FLUIDA</small></header>
 <main>
  <div class="preview">
   <canvas id="view" width="1280" height="720"></canvas>
@@ -81,6 +81,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   </div>
  </div>
  <div class="panel note">
+  <b>Grabación fluida</b><br>La grabación utiliza una salida de 30 fps y codificación VP8 prioritaria para reducir la carga de procesamiento en móviles. La detección de IA funciona de forma independiente del refresco del encuadre; la fluidez real dependerá del rendimiento y la temperatura del teléfono.<br><br>
   <b>Modo cámara deportiva</b><br>El encuadre sigue el centro del balón, anticipa su movimiento y adapta el zoom: se abre cuando el balón acelera o se pierde, y se acerca cuando el movimiento permite mantenerlo encuadrado. Es un recorte digital; el móvil debe permanecer fijo y el balón debe estar dentro de la imagen original.<br><br>
   <b>Cómo usarla</b><br>
   1. Abre la app desde una dirección HTTPS, pulsa «Activar cámara» y permite el acceso. Espera a que aparezca «IA lista».<br>
@@ -100,7 +101,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
  let facing='environment', cameraOn=false, tracking=true, smartZoom=true;
  let target={x:.5,y:.5}, smoothTarget={x:.5,y:.5}, crop={x:.5,y:.5};
  let velocity={x:0,y:0}, lastMeasurement=null, lastFound=0, lostCount=0, lastDrawTime=0;
- let recorder=null, chunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
+ let recorder=null, recordingStream=null, chunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
  let audioContext=null, alertsEnabled=true, ballWasVisible=false, alertHideTimer=null;
  let lastInferenceMs=0, inferenceSamples=[], roiCanvas=document.createElement('canvas'), roiCtx=roiCanvas.getContext('2d');
  const scanCanvas=document.createElement('canvas'), scanCtx=scanCanvas.getContext('2d',{alpha:false,willReadFrequently:false});
@@ -145,7 +146,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   stream=null;
   try{
    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
-    facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60,max:60}
+    facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}
    }});
    video.srcObject=stream;await video.play();cameraOn=true;
    target={x:.5,y:.5};smoothTarget={x:.5,y:.5};crop={x:video.videoWidth/2,y:video.videoHeight/2};
@@ -361,12 +362,16 @@ input[type=range]{width:100%;accent-color:var(--green)}
  $('record').onclick=()=>{
   if(!cameraOn)return;
   if(!recorder||recorder.state==='inactive'){
-   const out=canvas.captureStream(30);let mime='video/webm;codecs=vp9';
-   if(!MediaRecorder.isTypeSupported(mime))mime='video/webm';
-   try{recorder=new MediaRecorder(out,{mimeType:mime,videoBitsPerSecond:6000000})}catch(e){recorder=new MediaRecorder(out)}
-   chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-   recorder.onstop=()=>{const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='balon-track-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);$('recState').textContent='No';$('record').textContent='● Grabar vídeo';$('record').classList.add('secondary')};
-   recorder.start(1000);$('recState').textContent='Sí';$('record').textContent='■ Detener grabación';$('record').classList.remove('secondary');
+   // 30 fps constantes con VP8 (menos costoso de codificar que VP9 en muchos móviles).
+   recordingStream=canvas.captureStream(30);
+   const mimeCandidates=['video/webm;codecs=vp8','video/webm'];
+   const mime=mimeCandidates.find(type=>MediaRecorder.isTypeSupported(type))||'';
+   const options={videoBitsPerSecond:4000000};if(mime)options.mimeType=mime;
+   try{recorder=new MediaRecorder(recordingStream,options)}catch(e){recorder=new MediaRecorder(recordingStream)}
+   chunks=[];recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+   recorder.onerror=e=>{console.error('Error de grabación',e);status('Error al grabar vídeo',false)};
+   recorder.onstop=()=>{const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='balon-track-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);if(recordingStream)recordingStream.getTracks().forEach(track=>track.stop());recordingStream=null;$('recState').textContent='No';$('record').textContent='● Grabar vídeo';$('record').classList.add('secondary')};
+   recorder.start(2000);$('recState').textContent='Sí · 30 fps';$('record').textContent='■ Detener grabación';$('record').classList.remove('secondary');
   }else recorder.stop();
  };
  // Preload once so the camera can start with the detector ready.
