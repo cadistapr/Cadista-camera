@@ -37,7 +37,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
 </style>
 </head>
 <body>
-<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.2 AVISOS + BÚSQUEDA MEJORADA</small></header>
+<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.3 CÁMARA DEPORTIVA AUTO</small></header>
 <main>
  <div class="preview">
   <canvas id="view" width="1280" height="720"></canvas>
@@ -67,12 +67,13 @@ input[type=range]{width:100%;accent-color:var(--green)}
   <input id="speed" type="range" min="40" max="250" step="10" value="40">
   <div class="row" style="margin-top:10px">
    <button id="autoZoom" class="secondary">Zoom inteligente: activado</button>
-   <button id="reacquire" class="secondary">Buscar balón</button>
+   <button id="sportsMode" class="secondary">Cámara deportiva: activada</button>
   </div>
   <div class="row" style="margin-top:8px">
+   <button id="reacquire" class="secondary">Buscar balón</button>
    <button id="center" class="secondary">Recentrar</button>
-   <button id="auto" class="secondary">Seguimiento: activado</button>
   </div>
+  <div class="row" style="margin-top:8px"><button id="auto" class="secondary">Seguimiento: activado</button></div>
   <div class="metrics">
    <div class="metric"><b id="found">—</b><span>Balón</span></div>
    <div class="metric"><b id="fps">—</b><span>Tiempo IA</span></div>
@@ -80,11 +81,12 @@ input[type=range]{width:100%;accent-color:var(--green)}
   </div>
  </div>
  <div class="panel note">
+  <b>Modo cámara deportiva</b><br>El encuadre sigue el centro del balón, anticipa su movimiento y adapta el zoom: se abre cuando el balón acelera o se pierde, y se acerca cuando el movimiento permite mantenerlo encuadrado. Es un recorte digital; el móvil debe permanecer fijo y el balón debe estar dentro de la imagen original.<br><br>
   <b>Cómo usarla</b><br>
   1. Abre la app desde una dirección HTTPS, pulsa «Activar cámara» y permite el acceso. Espera a que aparezca «IA lista».<br>
   2. Sitúa el móvil fijo y con el campo completo a la vista. Cuando detecte el balón, aparecerá un aviso en pantalla, sonará un pitido y vibrará el móvil (si el navegador lo permite).<br>
   3. El vídeo mostrado y grabado será un recorte digital que desplaza el encuadre para seguir el balón.<br><br>
-  <b>Importante:</b> la detección más rápida posible depende del rendimiento del móvil. Esta versión reduce la imagen de análisis, calienta el modelo antes de usarlo, baja el umbral de confianza y realiza búsquedas por ventanas solapadas cuando no encuentra el balón. Al adquirirlo por primera vez, muestra un aviso, emite dos pitidos y hace vibrar el móvil si el navegador lo permite. Usa COCO-SSD, que puede confundir el balón con otros objetos redondos y perderlo si es muy pequeño, está tapado, sale del campo de visión o hay poca luz. El zoom inteligente ajusta la ampliación según el tamaño detectado. No mueve físicamente el móvil. Para cargar el modelo se necesita internet y un navegador compatible. La cámara suele requerir HTTPS o localhost.
+  <b>Importante:</b> la detección más rápida posible depende del rendimiento del móvil. Esta versión reduce la imagen de análisis, calienta el modelo antes de usarlo y realiza búsquedas por ventanas solapadas. El modo cámara deportiva sigue el balón con recorte digital, anticipación de trayectoria, respuesta de encuadre variable y zoom que se abre cuando el balón acelera o se pierde. Al adquirirlo por primera vez, muestra un aviso, emite dos pitidos y hace vibrar el móvil si el navegador lo permite. Usa COCO-SSD, que puede confundir el balón con otros objetos redondos y perderlo si es muy pequeño, está tapado, sale del campo de visión o hay poca luz. El zoom inteligente ajusta la ampliación según el tamaño detectado. No mueve físicamente el móvil. Para cargar el modelo se necesita internet y un navegador compatible. La cámara suele requerir HTTPS o localhost.
  </div>
 </main>
 <video id="source" playsinline muted autoplay style="display:none"></video>
@@ -97,7 +99,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
  let stream=null, model=null, raf=0, detectorBusy=false, lastDetect=0, lastFullScan=0;
  let facing='environment', cameraOn=false, tracking=true, smartZoom=true;
  let target={x:.5,y:.5}, smoothTarget={x:.5,y:.5}, crop={x:.5,y:.5};
- let velocity={x:0,y:0}, lastMeasurement=null, lastFound=0, lostCount=0;
+ let velocity={x:0,y:0}, lastMeasurement=null, lastFound=0, lostCount=0, lastDrawTime=0;
  let recorder=null, chunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
  let audioContext=null, alertsEnabled=true, ballWasVisible=false, alertHideTimer=null;
  let lastInferenceMs=0, inferenceSamples=[], roiCanvas=document.createElement('canvas'), roiCtx=roiCanvas.getContext('2d');
@@ -147,7 +149,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
    }});
    video.srcObject=stream;await video.play();cameraOn=true;
    target={x:.5,y:.5};smoothTarget={x:.5,y:.5};crop={x:video.videoWidth/2,y:video.videoHeight/2};
-   velocity={x:0,y:0};lastMeasurement=null;lostCount=0;lastFound=0;forceFullScan=true;ballWasVisible=false;$('alertBadge').classList.remove('show');
+   velocity={x:0,y:0};lastMeasurement=null;lastDrawTime=0;currentZoom=1.35;requestedZoom=1.35;lostCount=0;lastFound=0;forceFullScan=true;ballWasVisible=false;$('alertBadge').classList.remove('show');
    $('placeholder').style.display='none';$('start').disabled=true;$('stop').disabled=false;
    $('record').disabled=false;$('switch').disabled=false;
    status('Cámara activa · localizando balón',true);
@@ -165,22 +167,57 @@ input[type=range]{width:100%;accent-color:var(--green)}
   if(!cameraOn)return;
   const vw=video.videoWidth,vh=video.videoHeight;
   if(vw&&vh){
-   const outW=canvas.width,outH=canvas.height, outAspect=outW/outH;
+   const now=performance.now();
+   const frameDt=lastDrawTime?clamp((now-lastDrawTime)/1000,.001,.06):1/60;
+   lastDrawTime=now;
+   const outW=canvas.width,outH=canvas.height,outAspect=outW/outH;
    let baseW=vw,baseH=vh;
    if(vw/vh>outAspect)baseW=vh*outAspect;else baseH=vw/outAspect;
-   let factor=tracking?currentZoom:1;
-   let cw=baseW/factor,ch=baseH/factor;
-   // Anticipate a little movement to keep a fast ball from reaching the edge.
-   let leadX=clamp(smoothTarget.x+velocity.x*.18,0,1);
-   let leadY=clamp(smoothTarget.y+velocity.y*.18,0,1);
-   let cx=leadX*vw,cy=leadY*vh;
+   const age=lastFound?Date.now()-lastFound:99999;
+   const hasRecentBall=!!lastMeasurement&&age<850;
+   const speed=Math.hypot(velocity.x,velocity.y);
+   // La cámara deportiva abre el plano si el balón acelera o se pierde.
+   let desiredZoom=tracking?currentZoom:1;
+   if(tracking&&sportsMode&&smartZoom){
+    if(hasRecentBall){
+     const ballDiameter=Math.sqrt(Math.max(lastMeasurement.area||0,.000015));
+     const sizeZoom=clamp(.060/ballDiameter,1.05,2.55);
+     const motionOpen=clamp(speed/1.05,0,1)*.52;
+     desiredZoom=clamp(sizeZoom*(1-motionOpen),1.0,2.55);
+    }else{
+     const lostBlend=clamp((age-250)/950,0,1);
+     desiredZoom=currentZoom+(1-currentZoom)*lostBlend;
+    }
+   }else if(tracking&&smartZoom){
+    desiredZoom=requestedZoom;
+   }else if(tracking){
+    desiredZoom=zoom();
+   }else desiredZoom=1;
+   currentZoom+=(desiredZoom-currentZoom)*(1-Math.exp(-frameDt/(speed>.55?.16:.34)));
+   currentZoom=clamp(currentZoom,1,3.5);
+   const factor=tracking?currentZoom:1;
+   const cw=baseW/factor,ch=baseH/factor;
+   let aimX=.5,aimY=.5;
+   if(hasRecentBall){
+    const leadTime=sportsMode?clamp(.08+speed*.10,.08,.24):.10;
+    aimX=clamp(lastMeasurement.x+velocity.x*leadTime,0,1);
+    aimY=clamp(lastMeasurement.y+velocity.y*leadTime,0,1);
+   }else if(lastMeasurement&&age<1800){
+    const dt=clamp(age/1000,0,1.8);
+    aimX=clamp(lastMeasurement.x+velocity.x*dt,0,1);
+    aimY=clamp(lastMeasurement.y+velocity.y*dt,0,1);
+   }
+   let cx=aimX*vw,cy=aimY*vh;
    cx=clamp(cx,cw/2,vw-cw/2);cy=clamp(cy,ch/2,vh-ch/2);
-   crop.x+=(cx-crop.x)*.28;crop.y+=(cy-crop.y)*.28;
-   let sx=clamp(crop.x-cw/2,0,vw-cw),sy=clamp(crop.y-ch/2,0,vh-ch);
+   // Respuesta más rápida ante cambios bruscos, pero sin temblores.
+   const response=sportsMode?clamp(.20+speed*.20,.20,.62):.28;
+   const alpha=1-Math.exp(-frameDt/(response));
+   crop.x+=(cx-crop.x)*alpha;crop.y+=(cy-crop.y)*alpha;
+   const sx=clamp(crop.x-cw/2,0,vw-cw),sy=clamp(crop.y-ch/2,0,vh-ch);
    ctx.drawImage(video,sx,sy,cw,ch,0,0,outW,outH);
-   if(Date.now()-lastFound>1500){
+   if(age>1500){
     $('found').textContent=lastFound?'Perdido · buscando':'Buscando';
-    if(lastFound)status('Balón perdido · intentando recuperarlo',true);
+    if(lastFound)status('Balón perdido · abriendo plano para recuperarlo',true);
    }
   }
   raf=requestAnimationFrame(drawLoop);
@@ -274,7 +311,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
      velocity.x=clamp(velocity.x*.55+vx*.45,-1.8,1.8);
      velocity.y=clamp(velocity.y*.55+vy*.45,-1.8,1.8);
     }else velocity={x:0,y:0};
-    lastMeasurement={x:found.x,y:found.y,time:t};
+    lastMeasurement={x:found.x,y:found.y,time:t,area:found.area};
     const k=smoothing();
     target.x=found.x;target.y=found.y;
     smoothTarget.x+=(found.x-smoothTarget.x)*k;smoothTarget.y+=(found.y-smoothTarget.y)*k;
@@ -284,15 +321,15 @@ input[type=range]{width:100%;accent-color:var(--green)}
     status('Balón localizado · seguimiento activo',true);
     if(smartZoom){
      // More magnification for a small ball; ease out when it gets larger.
-     const desired=clamp(1.35+(.012/Math.max(found.area,.00002))**.22,1.45,3.0);
-     requestedZoom=desired;
+     const diameter=Math.sqrt(Math.max(found.area,.000015));
+     requestedZoom=clamp(.060/diameter,1.05,2.55);
     }
    }else{
     lostCount++;
     if(Date.now()-lastFound>1300)ballWasVisible=false;
     velocity.x*=.82;velocity.y*=.82;
     if(lostCount===3||lostCount%8===0)forceFullScan=true;
-    if(Date.now()-lastFound>1200)setFound('Buscando');
+    if(Date.now()-lastFound>1200){setFound('Buscando');requestedZoom=1;}
    }
    const z=smartZoom?requestedZoom:zoom();
    currentZoom+=(z-currentZoom)*.12;
@@ -318,6 +355,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
  $('speed').oninput=e=>$('speedVal').textContent=+e.target.value<=50?'40 ms · objetivo':(+e.target.value<100?'rápida':(+e.target.value<180?'media':'ahorro'));
  $('center').onclick=()=>{target={x:.5,y:.5};smoothTarget={x:.5,y:.5};crop={x:(video.videoWidth||1)/2,y:(video.videoHeight||1)/2};velocity={x:0,y:0};forceFullScan=true;lastMeasurement=null;};
  $('auto').onclick=()=>{tracking=!tracking;$('auto').textContent='Seguimiento: '+(tracking?'activado':'pausado')};
+ $('sportsMode').onclick=()=>{sportsMode=!sportsMode;$('sportsMode').textContent='Cámara deportiva: '+(sportsMode?'activada':'desactivada');};
  $('autoZoom').onclick=()=>{smartZoom=!smartZoom;$('autoZoom').textContent='Zoom inteligente: '+(smartZoom?'activado':'desactivado');if(!smartZoom){requestedZoom=zoom();currentZoom=zoom()}};
  $('reacquire').onclick=()=>{forceFullScan=true;lastMeasurement=null;lostCount=0;setFound('Buscando');status('Buscando balón en toda la imagen',true)};
  $('record').onclick=()=>{
