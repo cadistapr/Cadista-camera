@@ -1,0 +1,42 @@
+BALÓN TRACK IA — PAQUETE LISTO PARA USAR (v2.1)
+
+QUÉ HACE
+- Abre la cámara trasera del móvil.
+- Detecta la clase «sports ball» con COCO-SSD Lite MobileNet V2.
+- Mantiene la posición mediante seguimiento temporal y predicción de movimiento.
+- Busca primero en una región local y vuelve a escanear toda la imagen para recuperar el balón.
+- Reencuadra digitalmente la imagen con zoom manual o inteligente.
+- Permite grabar el vídeo reencuadrado en WebM.
+- Incluye manifest y service worker para poder instalar la web como aplicación (PWA) desde Chrome.
+
+INSTALACIÓN EN ANDROID
+1. Descomprime este ZIP.
+2. Publica el contenido de esta carpeta en un alojamiento HTTPS (por ejemplo, Netlify o Firebase Hosting). No abras index.html directamente desde el gestor de archivos: los navegadores suelen bloquear la cámara en archivos locales.
+3. Abre la dirección HTTPS en Chrome y acepta el permiso de cámara.
+4. En Chrome, menú ⋮ > «Instalar aplicación» o «Añadir a pantalla de inicio».
+5. Coloca el móvil en horizontal, en un soporte estable, con el campo dentro del encuadre.
+6. Pulsa «Activar cámara». Espera a que indique «IA lista» y comienza el seguimiento.
+7. «Buscar balón» fuerza una búsqueda completa. «Recentrar» devuelve el encuadre al centro.
+8. «Grabar vídeo» inicia y detiene la grabación del recorte seguido. El archivo se guarda en formato WebM.
+
+AJUSTES RECOMENDADOS
+- Empieza con zoom 1,8x y suavidad media.
+- Deja el intervalo de análisis en 40 ms como objetivo inicial. Si el móvil se calienta o el vídeo va a tirones, súbelo a 80–120 ms.
+- Usa la cámara trasera, buena luz y evita que el móvil se mueva.
+- Para un campo completo, intenta que el balón no quede demasiado pequeño en la imagen original.
+
+REQUISITOS
+- Android y navegador moderno (Chrome recomendado).
+- HTTPS para poder acceder a la cámara.
+- Conexión a Internet al menos la primera vez para cargar TensorFlow.js y el modelo COCO-SSD desde CDN.
+- La grabación WebM depende del soporte de MediaRecorder del navegador.
+
+LIMITACIONES QUE DEBES CONOCER
+- Esta versión es funcional y utiliza un detector genérico COCO-SSD (clase «sports ball»), NO el detector especializado box2boxcam de fútbol. No se incluye un modelo YOLO especializado convertido a formato compatible con navegador Android.
+- El intervalo de 40 ms no garantiza 25 detecciones por segundo: el rendimiento real depende del procesador, GPU, temperatura, resolución, iluminación, tamaño del balón y oclusiones.
+- Ningún detector garantiza localizar siempre balones lejanos, borrosos, tapados o fuera de la imagen.
+- El seguimiento es digital: desplaza y amplía el recorte, pero no mueve físicamente el teléfono.
+- El PWA guarda la estructura de la web; los archivos del modelo y bibliotecas se cargan desde CDN y requieren conexión.
+
+NOTA SOBRE EL MODELO ESPECIALIZADO
+Existe un detector público box2boxcam v1.0 entrenado para balones en fútbol amateur, pero el repositorio publica pesos PyTorch y Core ML (este último es para Apple). No se ha integrado aquí porque esta app se ejecuta en Android/Chrome y necesita una conversión ONNX/Web compatible y pruebas reales en el dispositivo. No se debe confundir este detector publicado con el modelo que usa esta aplicación.
