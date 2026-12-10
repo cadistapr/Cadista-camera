@@ -26,48 +26,25 @@ button{border:0;border-radius:14px;padding:14px 18px;font-weight:800;font-size:1
 .small{font-size:12px;color:#c2d4e4;text-align:center;margin-top:8px}
 .overlay{position:absolute;inset:0;background:#04101de8;z-index:20;display:none;align-items:center;justify-content:center;padding:24px;text-align:center}.overlay.show{display:flex}.modal{background:#123454;border:1px solid #6d9ab4;border-radius:22px;padding:24px;width:100%}.modal h2{font-size:30px;margin:0 0 8px}.modal p{color:#d2e2ed}
 
-/* Pantalla de bloqueo cuando el dispositivo está en horizontal */
-#rotate-warning {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: #06172a;
-  color: #ffdf4a;
-  z-index: 9999;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 24px;
-}
-
-#rotate-warning .icon {
-  font-size: 64px;
-  margin-bottom: 16px;
-  animation: tilt 1.5s infinite ease-in-out;
-}
-
-@keyframes tilt {
-  0%, 100% { transform: rotate(90deg); }
-  50% { transform: rotate(0deg); }
-}
-
-/* Si la pantalla es más ancha que alta y es un dispositivo móvil/táctil */
+/* Forzar presentación vertical automática incluso si el dispositivo está en horizontal */
 @media screen and (orientation: landscape) and (max-height: 600px) {
-  #rotate-warning {
-    display: flex;
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
   }
   .app {
-    display: none !important;
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    width: min(100vh, 520px) !important;
+    height: 100vw !important;
+    min-height: 0 !important;
+    transform: translate(-50%, -50%) rotate(-90deg) !important;
+    transform-origin: center center !important;
   }
 }
-</style></head><body>
-<div id="rotate-warning">
-  <div class="icon">📱</div>
-  <h2>Gira tu dispositivo</h2>
-  <p style="color:#c6d9eb; font-size:16px;">Este juego está diseñado para jugarse únicamente en vertical.</p>
-</div>
-<main class="app">
+</style></head><body><main class="app">
 <header><h1>Moncho's Games</h1><div class="sub">¡Dos retos, una leyenda!</div></header>
 <section id="menu" class="screen active">
  <div class="menu-card"><h2>🟡 Atrapa-petos</h2><p>Recoge balones de fútbol (+1), evita los petos amarillos (−1) y, sobre todo, ¡no cojas móviles! Si tocas uno, termina la partida.</p><button onclick="startCatch()">JUGAR A ATRAPA-PETOS</button></div>
@@ -104,15 +81,64 @@ function resetBall(){let b=$('penBall');b.style.transition='none';b.style.left='
 function shoot(swipe){if(mode!=='penalty'||penBusy)return;music();penBusy=true;let target=swipe==='left'?'right':'left';let dove=$('dove'),ball=$('penBall');dove.style.left=swipe==='left'?'75%':'25%';ball.style.transition='all .55s ease';ball.style.left=target==='left'?'25%':'75%';ball.style.top='35%';ball.style.bottom='auto';ball.style.fontSize='25px';let scored=(Math.random()>.34);$('penMsg').textContent=scored?'¡GOOOOL! El tiro fue al lado contrario.':'¡La tórtola ha parado el penalti!';if(scored){goals++;$('goals').textContent=goals}else{saves++;$('saves').textContent=saves}setTimeout(()=>{dove.style.left='50%';resetBall();ball.style.fontSize='34px';penBusy=false;$('penMsg').textContent='¡Otro penalti! Desliza para tirar.'},950)}
 </script>
 <script>
+  // 1. Intento de bloqueo nativo a vertical en navegadores compatibles (Android/Chrome/PWA)
   function lockPortrait() {
     if (screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock('portrait').catch(function(err) {
-        console.log('Bloqueo de orientación nativo no disponible:', err);
-      });
+      screen.orientation.lock('portrait').catch(function() {});
     }
   }
   window.addEventListener('load', lockPortrait);
   document.addEventListener('touchstart', lockPortrait, { once: true });
   document.addEventListener('click', lockPortrait, { once: true });
+
+  // 2. Detectar si está activa la rotación automática CSS (-90deg) en modo horizontal móvil
+  function isCssRotated() {
+    return window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
+  }
+
+  // Sobrescribir bindPlayer y startPenalty para que los controles táctiles respondan
+  // correctamente respecto al eje visual vertical incluso cuando el móvil está girado
+  const _origBindPlayer = bindPlayer;
+  bindPlayer = function() {
+    let f = $('field'), p = $('player');
+    function move(e) {
+      let r = f.getBoundingClientRect();
+      let ratio;
+      if (isCssRotated()) {
+        // Con rotate(-90deg), el borde izquierdo visual del campo está abajo (r.bottom)
+        // y el borde derecho visual está arriba (r.top)
+        ratio = (r.bottom - e.clientY) / r.height;
+      } else {
+        ratio = (e.clientX - r.left) / r.width;
+      }
+      playerX = Math.max(.08, Math.min(.92, ratio));
+      p.style.left = (playerX * 100) + '%';
+    }
+    f.onpointerdown = e => { f.setPointerCapture(e.pointerId); move(e); };
+    f.onpointermove = e => { if (e.buttons || e.pressure) move(e); };
+  };
+
+  const _origStartPenalty = startPenalty;
+  startPenalty = function() {
+    _origStartPenalty();
+    let f = $('penaltyField');
+    f.onpointerdown = e => {
+      f.dataset.startX = e.clientX;
+      f.dataset.startY = e.clientY;
+    };
+    f.onpointerup = e => {
+      if (penBusy) return;
+      let delta;
+      if (isCssRotated()) {
+        // En rotate(-90deg), deslizar hacia la izquierda visual es hacia abajo (+Y en pantalla)
+        // y deslizar hacia la derecha visual es hacia arriba (-Y en pantalla)
+        delta = (Number(f.dataset.startY) || e.clientY) - e.clientY;
+      } else {
+        delta = e.clientX - (Number(f.dataset.startX) || e.clientX);
+      }
+      if (Math.abs(delta) > 12) shoot(delta < 0 ? 'left' : 'right');
+      else shoot(Math.random() < .5 ? 'left' : 'right');
+    };
+  };
 </script>
 </body></html>
