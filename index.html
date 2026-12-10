@@ -37,10 +37,10 @@ input[type=range]{width:100%;accent-color:var(--green)}
 </style>
 </head>
 <body>
-<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.4 GRABACIÓN FLUIDA</small></header>
+<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.6 DOBLE GRABACIÓN</small></header>
 <main>
  <div class="preview">
-  <canvas id="view" width="1280" height="720"></canvas>
+  <canvas id="view" width="960" height="540"></canvas>
   <div id="placeholder">Activa la cámara para empezar.<br>Coloca el móvil en horizontal para grabar el partido.</div>
   <div id="alertBadge" role="status" aria-live="assertive">⚽ ¡BALÓN DETECTADO!</div>
  </div>
@@ -50,7 +50,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
    <button id="stop" class="secondary" disabled>Detener</button>
   </div>
   <div class="row" style="margin-top:8px">
-   <button id="record" class="secondary" disabled>● Grabar vídeo</button>
+   <button id="record" class="secondary" disabled>● Grabar 2 vídeos</button>
    <button id="switch" class="secondary" disabled>Cambiar cámara</button>
   </div>
   <div class="status"><i class="dot" id="dot"></i><span id="status">Cámara apagada</span></div>
@@ -63,8 +63,8 @@ input[type=range]{width:100%;accent-color:var(--green)}
   <input id="zoom" type="range" min="1" max="3.5" step=".1" value="1.8">
   <label for="smooth">Suavidad del encuadre: <b id="smoothVal">media</b></label>
   <input id="smooth" type="range" min=".08" max=".65" step=".01" value=".25">
-  <label for="speed">Intervalo de análisis: <b id="speedVal">40 ms · objetivo</b></label>
-  <input id="speed" type="range" min="40" max="250" step="10" value="40">
+  <label for="speed">Intervalo de análisis: <b id="speedVal">80 ms · equilibrado</b></label>
+  <input id="speed" type="range" min="70" max="300" step="10" value="80">
   <div class="row" style="margin-top:10px">
    <button id="autoZoom" class="secondary">Zoom inteligente: activado</button>
    <button id="sportsMode" class="secondary">Cámara deportiva: activada</button>
@@ -77,16 +77,16 @@ input[type=range]{width:100%;accent-color:var(--green)}
   <div class="metrics">
    <div class="metric"><b id="found">—</b><span>Balón</span></div>
    <div class="metric"><b id="fps">—</b><span>Tiempo IA</span></div>
-   <div class="metric"><b id="recState">No</b><span>Grabando</span></div>
+   <div class="metric"><b id="recState">No</b><span>Grabación doble</span></div>
   </div>
  </div>
  <div class="panel note">
-  <b>Grabación fluida</b><br>La grabación utiliza una salida de 30 fps y codificación VP8 prioritaria para reducir la carga de procesamiento en móviles. La detección de IA funciona de forma independiente del refresco del encuadre; la fluidez real dependerá del rendimiento y la temperatura del teléfono.<br><br>
+  <b>Grabación doble</b><br>Al grabar se generan dos archivos sincronizados: (1) el vídeo original de la cámara con el campo completo y (2) el vídeo recortado que sigue automáticamente el balón. El original permite revisar cualquier jugada aunque la IA pierda el balón. La grabación de seguimiento usa un lienzo de 960×540. Ambos archivos se codifican a la vez, por lo que la fluidez real dependerá de la capacidad del móvil.<br><br>
   <b>Modo cámara deportiva</b><br>El encuadre sigue el centro del balón, anticipa su movimiento y adapta el zoom: se abre cuando el balón acelera o se pierde, y se acerca cuando el movimiento permite mantenerlo encuadrado. Es un recorte digital; el móvil debe permanecer fijo y el balón debe estar dentro de la imagen original.<br><br>
   <b>Cómo usarla</b><br>
   1. Abre la app desde una dirección HTTPS, pulsa «Activar cámara» y permite el acceso. Espera a que aparezca «IA lista».<br>
   2. Sitúa el móvil fijo y con el campo completo a la vista. Cuando detecte el balón, aparecerá un aviso en pantalla, sonará un pitido y vibrará el móvil (si el navegador lo permite).<br>
-  3. El vídeo mostrado y grabado será un recorte digital que desplaza el encuadre para seguir el balón.<br><br>
+  3. Pulsa «Grabar 2 vídeos». Al detener, se descargarán por separado «campo-completo» y «seguimiento».<br><br>
   <b>Importante:</b> la detección más rápida posible depende del rendimiento del móvil. Esta versión reduce la imagen de análisis, calienta el modelo antes de usarlo y realiza búsquedas por ventanas solapadas. El modo cámara deportiva sigue el balón con recorte digital, anticipación de trayectoria, respuesta de encuadre variable y zoom que se abre cuando el balón acelera o se pierde. Al adquirirlo por primera vez, muestra un aviso, emite dos pitidos y hace vibrar el móvil si el navegador lo permite. Usa COCO-SSD, que puede confundir el balón con otros objetos redondos y perderlo si es muy pequeño, está tapado, sale del campo de visión o hay poca luz. El zoom inteligente ajusta la ampliación según el tamaño detectado. No mueve físicamente el móvil. Para cargar el modelo se necesita internet y un navegador compatible. La cámara suele requerir HTTPS o localhost.
  </div>
 </main>
@@ -98,16 +98,16 @@ input[type=range]{width:100%;accent-color:var(--green)}
  const video=document.getElementById('source'), canvas=document.getElementById('view'), ctx=canvas.getContext('2d',{alpha:false});
  const $=id=>document.getElementById(id);
  let stream=null, model=null, raf=0, detectorBusy=false, lastDetect=0, lastFullScan=0;
- let facing='environment', cameraOn=false, tracking=true, smartZoom=true;
+ let facing='environment', cameraOn=false, tracking=true, smartZoom=true, sportsMode=true;
  let target={x:.5,y:.5}, smoothTarget={x:.5,y:.5}, crop={x:.5,y:.5};
  let velocity={x:0,y:0}, lastMeasurement=null, lastFound=0, lostCount=0, lastDrawTime=0;
- let recorder=null, recordingStream=null, chunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
+ let recorder=null, rawRecorder=null, recordingStream=null, chunks=[], rawChunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
  let audioContext=null, alertsEnabled=true, ballWasVisible=false, alertHideTimer=null;
  let lastInferenceMs=0, inferenceSamples=[], roiCanvas=document.createElement('canvas'), roiCtx=roiCanvas.getContext('2d');
  const scanCanvas=document.createElement('canvas'), scanCtx=scanCanvas.getContext('2d',{alpha:false,willReadFrequently:false});
- const SCAN_W=640, ROI_SIZE=352, TILE_SIZE=320;
+ const SCAN_W=512, ROI_SIZE=288, TILE_SIZE=256;
  const tileCanvas=document.createElement('canvas'), tileCtx=tileCanvas.getContext('2d',{alpha:false});
- let roiEnabled=false, forceFullScan=true, detectionTimer=null;
+ let roiEnabled=false, forceFullScan=true, detectionTimer=null, tileCursor=0;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const zoom=()=>$('zoom').value/1, smoothing=()=>$('smooth').value/1, interval=()=>$('speed').value/1;
  function status(s,on=false){$('status').textContent=s;$('dot').className='dot'+(on?' on':'')}
@@ -160,7 +160,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
  function stopCamera(){
   cameraOn=false;cancelAnimationFrame(raf);clearTimeout(detectionTimer);
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
-  if(recorder&&recorder.state!=='inactive')recorder.stop();
+  stopBothRecorders();
   $('start').disabled=false;$('stop').disabled=true;$('record').disabled=true;$('switch').disabled=true;
   $('placeholder').style.display='grid';$('alertBadge').classList.remove('show');status('Cámara apagada');setFound('—');ballWasVisible=false;
  }
@@ -249,18 +249,24 @@ input[type=range]{width:100%;accent-color:var(--green)}
   return best;
  }
  async function scanOverlappingTiles(now){
-  // Revisa ventanas casi cuadradas para que el balón ocupe más píxeles que en un único fotograma panorámico.
+  // Escaneo por tandas: limita el trabajo por ciclo para que el dibujo y la grabación no se congelen.
   const vw=video.videoWidth,vh=video.videoHeight,side=Math.min(vw,vh)*.82;
   if(!vw||!vh||side<120)return null;
   const positions=(length)=>{const max=Math.max(0,length-side);if(max<side*.15)return [0];if(max<side*.35)return [0,max];return [0,max/2,max];};
-  const xs=positions(vw),ys=positions(vh);tileCanvas.width=TILE_SIZE;tileCanvas.height=TILE_SIZE;
+  const xs=positions(vw),ys=positions(vh),tiles=[];
+  for(const ty of ys)for(const tx of xs)tiles.push({x:tx,y:ty});
+  if(!tiles.length)return null;
+  tileCanvas.width=TILE_SIZE;tileCanvas.height=TILE_SIZE;
   let best=null;
-  for(const ty of ys){for(const tx of xs){
-   tileCtx.drawImage(video,tx,ty,side,side,0,0,TILE_SIZE,TILE_SIZE);
-   const preds=await model.detect(tileCanvas,20,.055);
-   const candidate=chooseDetection(preds,{x:tx,y:ty},side/TILE_SIZE,side/TILE_SIZE,now);
+  // Como máximo dos recortes por ciclo; el resto se explora en ciclos siguientes.
+  const count=Math.min(2,tiles.length);
+  for(let n=0;n<count;n++){
+   const pos=tiles[tileCursor%tiles.length];tileCursor++;
+   tileCtx.drawImage(video,pos.x,pos.y,side,side,0,0,TILE_SIZE,TILE_SIZE);
+   const preds=await model.detect(tileCanvas,12,.045);
+   const candidate=chooseDetection(preds,{x:pos.x,y:pos.y},side/TILE_SIZE,side/TILE_SIZE,now);
    if(candidate&&(!best||candidate.score>best.score))best=candidate;
-  }}
+  }
   return best;
  }
  async function runDetection(){
@@ -353,26 +359,54 @@ input[type=range]{width:100%;accent-color:var(--green)}
  $('switch').onclick=async()=>{facing=facing==='environment'?'user':'environment';await startCamera()};
  $('zoom').oninput=e=>{$('zoomVal').textContent=(+e.target.value).toFixed(1)+'×';if(!smartZoom){requestedZoom=zoom();currentZoom=zoom()}};
  $('smooth').oninput=e=>$('smoothVal').textContent=+e.target.value<.18?'suave':(+e.target.value<.4?'media':'rápida');
- $('speed').oninput=e=>$('speedVal').textContent=+e.target.value<=50?'40 ms · objetivo':(+e.target.value<100?'rápida':(+e.target.value<180?'media':'ahorro'));
+ $('speed').oninput=e=>$('speedVal').textContent=+e.target.value<=90?'80 ms · equilibrado':(+e.target.value<100?'rápida':(+e.target.value<180?'media':'ahorro'));
  $('center').onclick=()=>{target={x:.5,y:.5};smoothTarget={x:.5,y:.5};crop={x:(video.videoWidth||1)/2,y:(video.videoHeight||1)/2};velocity={x:0,y:0};forceFullScan=true;lastMeasurement=null;};
  $('auto').onclick=()=>{tracking=!tracking;$('auto').textContent='Seguimiento: '+(tracking?'activado':'pausado')};
  $('sportsMode').onclick=()=>{sportsMode=!sportsMode;$('sportsMode').textContent='Cámara deportiva: '+(sportsMode?'activada':'desactivada');};
  $('autoZoom').onclick=()=>{smartZoom=!smartZoom;$('autoZoom').textContent='Zoom inteligente: '+(smartZoom?'activado':'desactivado');if(!smartZoom){requestedZoom=zoom();currentZoom=zoom()}};
  $('reacquire').onclick=()=>{forceFullScan=true;lastMeasurement=null;lostCount=0;setFound('Buscando');status('Buscando balón en toda la imagen',true)};
+ function downloadRecording(data,mime,suffix,stamp){
+  if(!data.length)return;
+  const blob=new Blob(data,{type:mime||'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='balon-track-'+suffix+'-'+stamp+'.webm';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
+ function stopBothRecorders(){
+  const active=[recorder,rawRecorder].filter(r=>r&&r.state!=='inactive');
+  if(!active.length)return;
+  active.forEach(r=>{try{r.stop()}catch(e){console.warn(e)}});
+ }
+ function buildRecorder(mediaStream,bitrate,onData,onStop){
+  const types=['video/webm;codecs=vp8','video/webm'];
+  const mime=types.find(type=>MediaRecorder.isTypeSupported(type))||'';
+  const opts={videoBitsPerSecond:bitrate};if(mime)opts.mimeType=mime;
+  let r;try{r=new MediaRecorder(mediaStream,opts)}catch(e){r=new MediaRecorder(mediaStream)}
+  r.ondataavailable=e=>{if(e.data&&e.data.size)onData(e.data)};
+  r.onerror=e=>{console.error('Error de grabación',e);status('Error al grabar uno de los vídeos',false)};
+  r.onstop=onStop;return r;
+ }
  $('record').onclick=()=>{
-  if(!cameraOn)return;
-  if(!recorder||recorder.state==='inactive'){
-   // 30 fps constantes con VP8 (menos costoso de codificar que VP9 en muchos móviles).
+  if(!cameraOn||!stream)return;
+  if((!recorder||recorder.state==='inactive')&&(!rawRecorder||rawRecorder.state==='inactive')){
+   if(!window.MediaRecorder){status('Este navegador no permite grabar vídeo');return}
+   const stamp=new Date().toISOString().replace(/[:.]/g,'-');chunks=[];rawChunks=[];
+   // Vídeo panorámico original: se graba directamente desde la cámara, sin pasar por la IA.
+   rawRecorder=buildRecorder(stream,1800000,d=>rawChunks.push(d),()=>{
+    downloadRecording(rawChunks,rawRecorder.mimeType,'campo-completo',stamp);rawChunks=[];
+   });
+   // Segundo archivo: salida reencuadrada con el seguimiento del balón.
    recordingStream=canvas.captureStream(30);
-   const mimeCandidates=['video/webm;codecs=vp8','video/webm'];
-   const mime=mimeCandidates.find(type=>MediaRecorder.isTypeSupported(type))||'';
-   const options={videoBitsPerSecond:4000000};if(mime)options.mimeType=mime;
-   try{recorder=new MediaRecorder(recordingStream,options)}catch(e){recorder=new MediaRecorder(recordingStream)}
-   chunks=[];recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
-   recorder.onerror=e=>{console.error('Error de grabación',e);status('Error al grabar vídeo',false)};
-   recorder.onstop=()=>{const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='balon-track-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);if(recordingStream)recordingStream.getTracks().forEach(track=>track.stop());recordingStream=null;$('recState').textContent='No';$('record').textContent='● Grabar vídeo';$('record').classList.add('secondary')};
-   recorder.start(2000);$('recState').textContent='Sí · 30 fps';$('record').textContent='■ Detener grabación';$('record').classList.remove('secondary');
-  }else recorder.stop();
+   recorder=buildRecorder(recordingStream,2200000,d=>chunks.push(d),()=>{
+    downloadRecording(chunks,recorder.mimeType,'seguimiento',stamp);chunks=[];
+    if(recordingStream)recordingStream.getTracks().forEach(track=>track.stop());recordingStream=null;
+    $('recState').textContent='No';$('record').disabled=!cameraOn;$('switch').disabled=!cameraOn;$('record').textContent='● Grabar 2 vídeos';$('record').classList.add('secondary');
+   });
+   try{rawRecorder.start(1000);recorder.start(1000)}catch(e){console.error(e);stopBothRecorders();status('No se pudieron iniciar las dos grabaciones');return}
+   $('recState').textContent='Sí · 2 vídeos';$('record').textContent='■ Detener y guardar';$('record').classList.remove('secondary');$('switch').disabled=true;
+   status('Grabando campo completo y seguimiento',true);
+  }else{
+   $('record').disabled=true;$('record').textContent='Guardando vídeos…';stopBothRecorders();
+  }
  };
  // Preload once so the camera can start with the detector ready.
  loadModel().catch(()=>{});

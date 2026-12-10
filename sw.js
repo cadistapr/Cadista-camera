@@ -1,4 +1,4 @@
-const CACHE = 'balon-track-shell-v2-3';
+const CACHE = 'balon-track-shell-v2-6';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));

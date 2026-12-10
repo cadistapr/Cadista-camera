@@ -1,32 +1,33 @@
-BALÓN TRACK IA v2.3 — MODO CÁMARA DEPORTIVA AUTOMÁTICA
+BALÓN TRACK IA v2.6 — DOBLE GRABACIÓN
 
-NOVEDADES
-- Recorte digital dinámico que desplaza el encuadre hacia el balón.
-- Predicción de movimiento para anticipar la trayectoria.
-- Respuesta de encuadre adaptativa: más rápida cuando el balón acelera.
-- Zoom inteligente según el tamaño aparente del balón y su velocidad.
-- Cuando se pierde el balón, abre progresivamente el plano para facilitar la recuperación.
-- Mantiene avisos visuales, sonido y vibración al adquirir el balón.
+NOVEDAD PRINCIPAL
+Al pulsar «Grabar 2 vídeos», la app registra simultáneamente:
+1. CAMPO COMPLETO: vídeo original directamente desde la cámara, sin recorte ni procesamiento de IA.
+2. SEGUIMIENTO: vídeo reencuadrado digitalmente para seguir el balón mediante IA.
+
+Al detener la grabación, el navegador descarga dos archivos WebM separados con la misma marca temporal. El archivo de campo completo sirve como respaldo cuando la IA pierde el balón.
+
+SEGUIMIENTO
+- Recorte digital dinámico con predicción de movimiento.
+- Zoom inteligente y apertura de plano cuando se pierde el balón.
+- Aviso visual, sonido y vibración al detectar el balón.
+- El móvil debe permanecer fijo y mostrar todo el campo en la imagen original.
 
 USO
 1. Publica el contenido de esta carpeta en un alojamiento HTTPS.
 2. Abre la dirección desde Chrome en Android y permite el acceso a la cámara.
 3. Coloca el móvil en horizontal, fijo y con el terreno de juego dentro del campo de visión.
 4. Activa la cámara y espera a que se cargue el detector.
-5. Mantén activados «Cámara deportiva», «Zoom inteligente» y «Seguimiento».
-6. Pulsa «Grabar vídeo» para guardar el encuadre procesado.
+5. Pulsa «Grabar 2 vídeos».
+6. Pulsa «Detener y guardar» al terminar. Acepta las descargas múltiples si Chrome lo solicita.
 
-LIMITACIONES IMPORTANTES
-- El seguimiento es digital: no mueve físicamente el móvil ni cambia la óptica de la cámara.
-- Solo puede seguir el balón mientras este esté dentro del campo de visión original de la cámara.
-- El detector continúa siendo COCO-SSD (clase «sports ball»), no un modelo entrenado específicamente para fútbol. Puede no detectar balones pequeños, lejanos, tapados o con movimiento borroso.
-- La velocidad real depende del móvil, la luz, la resolución de cámara y el rendimiento del navegador. No se garantiza detección instantánea.
-- Requiere internet para descargar TensorFlow.js y COCO-SSD la primera vez.
+RENDIMIENTO Y LIMITACIONES
+- Los dos vídeos se codifican simultáneamente. Esto exige más al procesador y al codificador del móvil que grabar un solo vídeo; la fluidez real debe comprobarse en el dispositivo.
+- La grabación original se toma directamente del stream de cámara y no depende del seguimiento ni del lienzo de IA.
+- El vídeo de seguimiento usa un lienzo 960x540 y captura objetivo de 30 fps. No se garantiza que el móvil mantenga 30 fps constantes.
+- El detector continúa siendo COCO-SSD (clase «sports ball»), no un modelo Veo ni un modelo especializado entrenado para fútbol. Puede perder balones pequeños, lejanos, tapados o con movimiento borroso.
+- No se utiliza el código ni el modelo propietario de Veo. Se implementa un enfoque inspirado en grabación panorámica más recorte automático.
+- Requiere internet para descargar TensorFlow.js y COCO-SSD la primera vez. La cámara requiere HTTPS o localhost.
+- Los vídeos se guardan en formato WebM; la compatibilidad con reproducción/edición depende de la aplicación utilizada.
 
-
-MEJORA v2.4 - GRABACIÓN MÁS FLUIDA
-- Captura de cámara solicitada a 30 fps para reducir carga y calentamiento.
-- Grabación del recorte de salida a 30 fps.
-- Prioridad al códec VP8 frente a VP9 para reducir el coste de codificación en móviles.
-- Bitrate objetivo de 4 Mbps para equilibrar calidad y rendimiento.
-- La fluidez final depende del navegador, el hardware y la temperatura del dispositivo.
+La aplicación no se ha podido probar físicamente en el Xiaomi. El rendimiento final depende del dispositivo, navegador, temperatura, luz y resolución seleccionada.
