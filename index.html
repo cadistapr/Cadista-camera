@@ -10,7 +10,7 @@ button{border:0;border-radius:14px;padding:14px 18px;font-weight:800;font-size:1
 #field{position:relative;flex:1;min-height:0;border:2px solid #6ca3b8;border-radius:18px;overflow:hidden;background:repeating-linear-gradient(0deg,#17613e 0 48px,#1b7047 48px 96px);touch-action:none}
 #field:before{content:"";position:absolute;inset:8% 7%;border:2px solid #ffffff55;border-radius:8px;pointer-events:none}
 #field:after{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid #ffffff45;pointer-events:none}
- .player{position:absolute;bottom:3px;left:50%;width:150px;height:225px;transform:translateX(-50%);z-index:5;display:block;pointer-events:none}
+ .player{position:absolute;bottom:3px;left:50%;width:75px;height:112.5px;transform:translateX(-50%);z-index:5;display:block;pointer-events:none}
 .player .character{width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 5px 5px #0007)}.head-hit{position:absolute;left:39%;top:1%;width:23%;height:18%;border-radius:45%;pointer-events:none}
 .falling{position:absolute;top:-50px;z-index:3;font-size:35px;filter:drop-shadow(0 3px 2px #0007);user-select:none}.hint{text-align:center;color:#e3edf4;font-size:12px;padding:8px}
 #penaltyField{position:relative;flex:1;min-height:0;border-radius:18px;overflow:hidden;border:2px solid #78a5ba;background:linear-gradient(#6bb4d8 0 40%,#28764a 40% 100%);touch-action:none}
@@ -46,16 +46,34 @@ button{border:0;border-radius:14px;padding:14px 18px;font-weight:800;font-size:1
 </main>
 <script>
 const $=id=>document.getElementById(id);let mode='menu',score=0,balls=0,goals=0,saves=0,items=[],loop=null,spawn=null,last=0,playerX=.5,penBusy=false;
+// Música original estilo arcade de 8 bits. Se inicia con el primer juego y continúa entre pantallas.
+let gameAudio=null,musicTimer=null,musicStep=0;
+const melody=[
+  72,76,79,84, 79,76,74,76, 72,76,79,86, 84,79,76,74,
+  72,76,79,84, 86,84,79,76, 74,76,79,81, 79,76,72,76
+];
+function playChipNote(freq,duration,volume,wave='square',when=0){
+  if(!gameAudio)return;const now=gameAudio.currentTime+when;const osc=gameAudio.createOscillator(),gain=gameAudio.createGain();
+  osc.type=wave;osc.frequency.setValueAtTime(freq,now);gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(volume,now+.012);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);osc.connect(gain);gain.connect(gameAudio.destination);osc.start(now);osc.stop(now+duration+.02);
+}
+function startGameMusic(){
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;if(!AudioContextClass)return;
+  if(!gameAudio){try{gameAudio=new AudioContextClass()}catch(e){return}}
+  if(gameAudio.state==='suspended')gameAudio.resume();
+  if(musicTimer)return;
+  const bass=[48,48,53,55, 48,48,55,53];
+  musicTimer=setInterval(()=>{if(!gameAudio||gameAudio.state!=='running')return;const i=musicStep%melody.length;const f=440*Math.pow(2,(melody[i]-69)/12);playChipNote(f,.115,.035,'square');if(musicStep%4===0){const bf=440*Math.pow(2,(bass[Math.floor(musicStep/4)%bass.length]-69)/12);playChipNote(bf,.36,.045,'triangle')}if(musicStep%8===0){playChipNote(f*2,.07,.012,'square',.025)}musicStep++},145);
+}
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));$(id).classList.add('active')}
 function goMenu(){stopCatch();$('over').classList.remove('show');mode='menu';show('menu')}
-function startCatch(){mode='catch';score=0;balls=0;items=[];$('score').textContent=0;$('balls').textContent=0;$('message').textContent='';$('field').querySelectorAll('.falling').forEach(e=>e.remove());show('catch');stopCatch();last=performance.now();spawn=setInterval(makeItem,850);loop=requestAnimationFrame(tick);bindPlayer()}
+function startCatch(){startGameMusic();mode='catch';score=0;balls=0;items=[];$('score').textContent=0;$('balls').textContent=0;$('message').textContent='';$('field').querySelectorAll('.falling').forEach(e=>e.remove());show('catch');stopCatch();last=performance.now();spawn=setInterval(makeItem,850);loop=requestAnimationFrame(tick);bindPlayer()}
 function stopCatch(){if(loop)cancelAnimationFrame(loop);if(spawn)clearInterval(spawn);loop=spawn=null}
 function bindPlayer(){let f=$('field'),p=$('player');function move(e){let r=f.getBoundingClientRect();playerX=Math.max(.08,Math.min(.92,(e.clientX-r.left)/r.width));p.style.left=(playerX*100)+'%'}f.onpointerdown=e=>{f.setPointerCapture(e.pointerId);move(e)};f.onpointermove=e=>{if(e.buttons||e.pressure)move(e)}}
 function makeItem(){if(mode!=='catch')return;let r=Math.random(),type=r<.48?'ball':r<.82?'peto':'phone',el=document.createElement('div');el.className='falling';if(type==='ball')el.textContent='⚽';else if(type==='peto'){el.innerHTML='<span class="vest"></span>';}else el.textContent='📱';let x=.08+Math.random()*.84;el.style.left=(x*100)+'%';$('field').appendChild(el);items.push({el,type,x,y:-.08,speed:.18+Math.random()*.12})}
 function sayBallPhrase(){if(!('speechSynthesis' in window))return;const u=new SpeechSynthesisUtterance('¡Tengo los balones controlados!');u.lang='es-ES';const voices=speechSynthesis.getVoices();const spanish=voices.filter(v=>/^es(-|_)/i.test(v.lang));const male=spanish.find(v=>/male|mascul|jorge|pablo|diego|andres|raul|alvaro/i.test(v.name));if(male)u.voice=male;u.rate=1;u.pitch=0.88;speechSynthesis.cancel();speechSynthesis.speak(u)}
 function tick(now){if(mode!=='catch')return;let dt=Math.min(.04,(now-last)/1000);last=now;let h=$('field').clientHeight;items=items.filter(it=>{it.y+=it.speed*dt;it.el.style.top=(it.y*h)+'px';const head=$('player').querySelector('.head-hit').getBoundingClientRect(),ir=it.el.getBoundingClientRect();const touchedHead=ir.right>=head.left&&ir.left<=head.right&&ir.bottom>=head.top&&ir.top<=head.bottom;if(touchedHead){it.el.remove();if(it.type==='phone'){stopCatch();$('overTitle').textContent='📱 ¡Has atrapado un móvil!';$('overText').textContent='La partida termina automáticamente. Puntuación: '+score;$('over').classList.add('show');mode='over';return false}else if(it.type==='ball'){score++;balls++;$('score').textContent=score;$('balls').textContent=balls;if(balls%10===0)sayBallPhrase();}else{score--; $('score').textContent=score}return false}if(it.y>1.08){it.el.remove();return false}return true});loop=requestAnimationFrame(tick)}
 function restartCurrent(){ $('over').classList.remove('show');if(mode==='over')startCatch();else if(mode==='penalty')startPenalty()}
-function startPenalty(){mode='penalty';goals=0;saves=0;penBusy=false;$('goals').textContent=0;$('saves').textContent=0;$('penMsg').textContent='Toca izquierda, centro o derecha en la portería.';resetBall();show('penalty');$('dove').style.left='50%';$('dove').style.top='22%';bindPenaltyTouch()}
+function startPenalty(){startGameMusic();mode='penalty';goals=0;saves=0;penBusy=false;$('goals').textContent=0;$('saves').textContent=0;$('penMsg').textContent='Toca izquierda, centro o derecha en la portería.';resetBall();show('penalty');$('dove').style.left='50%';$('dove').style.top='22%';bindPenaltyTouch()}
 function bindPenaltyTouch(){const field=$('penaltyField');field.onpointerdown=e=>{if(mode!=='penalty'||penBusy)return;const r=$('goalRectDummy');const goal=field.querySelector('.goal').getBoundingClientRect();const x=Math.max(0,Math.min(.999,(e.clientX-goal.left)/goal.width));const lane=x<1/3?'left':x<2/3?'center':'right';shoot(lane)}}
 function resetBall(){let b=$('penBall');b.style.transition='none';b.style.left='50%';b.style.top='';b.style.bottom='17%';b.style.fontSize='36px';b.style.transform='translateX(-50%)';b.classList.remove('rolling');void b.offsetWidth;b.style.transition='left .72s cubic-bezier(.2,.7,.25,1),top .72s cubic-bezier(.2,.7,.25,1),font-size .72s ease'}
 function shoot(lane){if(mode!=='penalty'||penBusy)return;penBusy=true;const x={left:22,center:50,right:78}[lane];const ball=$('penBall'),dove=$('dove'),shooter=$('shooter');const scored=Math.random()>.34;shooter.classList.remove('kicking');void shooter.offsetWidth;shooter.classList.add('kicking');$('penMsg').textContent='¡Preparando el disparo!';setTimeout(()=>{ball.classList.add('rolling');ball.style.left=x+'%';ball.style.top='34%';ball.style.bottom='auto';ball.style.fontSize='27px';$('penMsg').textContent='¡Lanzamiento a '+(lane==='left'?'la izquierda':lane==='right'?'la derecha':'centro')+'!';},150);
