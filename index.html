@@ -15,6 +15,9 @@ header{padding:16px 16px 10px;display:flex;align-items:center;justify-content:sp
 h1{font-size:20px;margin:0}header small{color:var(--muted)}
 main{max-width:760px;margin:auto;padding:0 12px 24px}
 .preview{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:16/9;border:1px solid #244333}
+#alertBadge{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#42e58b;color:#062013;padding:9px 16px;border-radius:999px;font-weight:900;letter-spacing:.04em;box-shadow:0 4px 24px #0009;display:none;white-space:nowrap;z-index:2}
+#alertBadge.show{display:block;animation:pop .25s ease-out}
+@keyframes pop{from{transform:translateX(-50%) scale(.8);opacity:.2}to{transform:translateX(-50%) scale(1);opacity:1}}
 canvas{display:block;width:100%;height:100%;object-fit:contain}
 #placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#b8c9bf}
 .panel{background:var(--panel);border:1px solid #244333;border-radius:14px;padding:14px;margin-top:12px}
@@ -34,11 +37,12 @@ input[type=range]{width:100%;accent-color:var(--green)}
 </style>
 </head>
 <body>
-<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.1 ESTABLE</small></header>
+<header><div><h1>⚽ Balón Track IA</h1><small>Seguimiento automático con cámara móvil</small></div><small>v2.2 AVISOS + BÚSQUEDA MEJORADA</small></header>
 <main>
  <div class="preview">
   <canvas id="view" width="1280" height="720"></canvas>
   <div id="placeholder">Activa la cámara para empezar.<br>Coloca el móvil en horizontal para grabar el partido.</div>
+  <div id="alertBadge" role="status" aria-live="assertive">⚽ ¡BALÓN DETECTADO!</div>
  </div>
  <div class="panel">
   <div class="row">
@@ -51,6 +55,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   </div>
   <div class="status"><i class="dot" id="dot"></i><span id="status">Cámara apagada</span></div>
   <div class="status"><span id="modelStatus">IA: pendiente de cargar (requiere internet)</span></div>
+  <div class="row" style="margin-top:8px"><button id="alerts" class="secondary">Avisos: activados</button><button id="testAlert" class="secondary">Probar aviso</button></div>
  </div>
  <div class="panel">
   <b>Ajustes de seguimiento</b>
@@ -77,9 +82,9 @@ input[type=range]{width:100%;accent-color:var(--green)}
  <div class="panel note">
   <b>Cómo usarla</b><br>
   1. Abre la app desde una dirección HTTPS, pulsa «Activar cámara» y permite el acceso. Espera a que aparezca «IA lista».<br>
-  2. Sitúa el móvil fijo y con el campo completo a la vista. La IA buscará la clase «sports ball» con análisis optimizado y seguimiento local.<br>
+  2. Sitúa el móvil fijo y con el campo completo a la vista. Cuando detecte el balón, aparecerá un aviso en pantalla, sonará un pitido y vibrará el móvil (si el navegador lo permite).<br>
   3. El vídeo mostrado y grabado será un recorte digital que desplaza el encuadre para seguir el balón.<br><br>
-  <b>Importante:</b> la detección más rápida posible depende del rendimiento del móvil. Esta versión reduce la imagen de análisis, calienta el modelo antes de usarlo y prioriza búsquedas locales. Usa COCO-SSD, que puede confundir el balón con otros objetos redondos y perderlo si es muy pequeño, está tapado, sale del campo de visión o hay poca luz. El zoom inteligente ajusta la ampliación según el tamaño detectado. No mueve físicamente el móvil. Para cargar el modelo se necesita internet y un navegador compatible. La cámara suele requerir HTTPS o localhost.
+  <b>Importante:</b> la detección más rápida posible depende del rendimiento del móvil. Esta versión reduce la imagen de análisis, calienta el modelo antes de usarlo, baja el umbral de confianza y realiza búsquedas por ventanas solapadas cuando no encuentra el balón. Al adquirirlo por primera vez, muestra un aviso, emite dos pitidos y hace vibrar el móvil si el navegador lo permite. Usa COCO-SSD, que puede confundir el balón con otros objetos redondos y perderlo si es muy pequeño, está tapado, sale del campo de visión o hay poca luz. El zoom inteligente ajusta la ampliación según el tamaño detectado. No mueve físicamente el móvil. Para cargar el modelo se necesita internet y un navegador compatible. La cámara suele requerir HTTPS o localhost.
  </div>
 </main>
 <video id="source" playsinline muted autoplay style="display:none"></video>
@@ -94,14 +99,19 @@ input[type=range]{width:100%;accent-color:var(--green)}
  let target={x:.5,y:.5}, smoothTarget={x:.5,y:.5}, crop={x:.5,y:.5};
  let velocity={x:0,y:0}, lastMeasurement=null, lastFound=0, lostCount=0;
  let recorder=null, chunks=[], currentZoom=1.8, requestedZoom=1.8, modelLoading=null;
+ let audioContext=null, alertsEnabled=true, ballWasVisible=false, alertHideTimer=null;
  let lastInferenceMs=0, inferenceSamples=[], roiCanvas=document.createElement('canvas'), roiCtx=roiCanvas.getContext('2d');
  const scanCanvas=document.createElement('canvas'), scanCtx=scanCanvas.getContext('2d',{alpha:false,willReadFrequently:false});
- const SCAN_W=640, ROI_SIZE=352;
+ const SCAN_W=640, ROI_SIZE=352, TILE_SIZE=320;
+ const tileCanvas=document.createElement('canvas'), tileCtx=tileCanvas.getContext('2d',{alpha:false});
  let roiEnabled=false, forceFullScan=true, detectionTimer=null;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const zoom=()=>$('zoom').value/1, smoothing=()=>$('smooth').value/1, interval=()=>$('speed').value/1;
  function status(s,on=false){$('status').textContent=s;$('dot').className='dot'+(on?' on':'')}
  function setFound(s){$('found').textContent=s}
+ function prepareAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC&&!audioContext)audioContext=new AC();if(audioContext?.state==='suspended')audioContext.resume().catch(()=>{});}catch(_){}}
+ function playBeep(){if(!alertsEnabled)return;try{prepareAudio();if(!audioContext)return;const t=audioContext.currentTime;[880,1175].forEach((freq,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(.0001,t+i*.13);gain.gain.exponentialRampToValueAtTime(.18,t+i*.13+.018);gain.gain.exponentialRampToValueAtTime(.0001,t+i*.13+.12);osc.connect(gain);gain.connect(audioContext.destination);osc.start(t+i*.13);osc.stop(t+i*.13+.14);});}catch(_){}}
+ function alertBall(){if(!alertsEnabled)return;const badge=$('alertBadge');badge.classList.remove('show');void badge.offsetWidth;badge.classList.add('show');clearTimeout(alertHideTimer);alertHideTimer=setTimeout(()=>badge.classList.remove('show'),2200);playBeep();try{if(navigator.vibrate)navigator.vibrate([120,60,120]);}catch(_){}}
  function loadModel(){
   if(model) return Promise.resolve(model);
   if(modelLoading) return modelLoading;
@@ -125,6 +135,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   return modelLoading;
  }
  async function startCamera(){
+  prepareAudio();
   if(!navigator.mediaDevices?.getUserMedia){status('La cámara requiere navegador compatible y HTTPS.');return}
   // Reinicio limpio: evita duplicar bucles al cambiar de cámara.
   cameraOn=false;cancelAnimationFrame(raf);clearTimeout(detectionTimer);
@@ -136,7 +147,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
    }});
    video.srcObject=stream;await video.play();cameraOn=true;
    target={x:.5,y:.5};smoothTarget={x:.5,y:.5};crop={x:video.videoWidth/2,y:video.videoHeight/2};
-   velocity={x:0,y:0};lastMeasurement=null;lostCount=0;lastFound=0;forceFullScan=true;
+   velocity={x:0,y:0};lastMeasurement=null;lostCount=0;lastFound=0;forceFullScan=true;ballWasVisible=false;$('alertBadge').classList.remove('show');
    $('placeholder').style.display='none';$('start').disabled=true;$('stop').disabled=false;
    $('record').disabled=false;$('switch').disabled=false;
    status('Cámara activa · localizando balón',true);
@@ -148,7 +159,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   if(recorder&&recorder.state!=='inactive')recorder.stop();
   $('start').disabled=false;$('stop').disabled=true;$('record').disabled=true;$('switch').disabled=true;
-  $('placeholder').style.display='grid';status('Cámara apagada');setFound('—');
+  $('placeholder').style.display='grid';$('alertBadge').classList.remove('show');status('Cámara apagada');setFound('—');ballWasVisible=false;
  }
  function drawLoop(){
   if(!cameraOn)return;
@@ -181,7 +192,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
   target.y=clamp(lastMeasurement.y+velocity.y*dt,0,1);
  }
  function chooseDetection(preds, origin, scaleX, scaleY, now){
-  const balls=preds.filter(p=>p.class==='sports ball'&&p.score>.20);
+  const balls=preds.filter(p=>p.class==='sports ball'&&p.score>.085);
   if(!balls.length)return null;
   predictTo(now);
   let best=null,bestScore=-1;
@@ -199,13 +210,31 @@ input[type=range]{width:100%;accent-color:var(--green)}
   }
   return best;
  }
+ async function scanOverlappingTiles(now){
+  // Revisa ventanas casi cuadradas para que el balón ocupe más píxeles que en un único fotograma panorámico.
+  const vw=video.videoWidth,vh=video.videoHeight,side=Math.min(vw,vh)*.82;
+  if(!vw||!vh||side<120)return null;
+  const positions=(length)=>{const max=Math.max(0,length-side);if(max<side*.15)return [0];if(max<side*.35)return [0,max];return [0,max/2,max];};
+  const xs=positions(vw),ys=positions(vh);tileCanvas.width=TILE_SIZE;tileCanvas.height=TILE_SIZE;
+  let best=null;
+  for(const ty of ys){for(const tx of xs){
+   tileCtx.drawImage(video,tx,ty,side,side,0,0,TILE_SIZE,TILE_SIZE);
+   const preds=await model.detect(tileCanvas,20,.055);
+   const candidate=chooseDetection(preds,{x:tx,y:ty},side/TILE_SIZE,side/TILE_SIZE,now);
+   if(candidate&&(!best||candidate.score>best.score))best=candidate;
+  }}
+  return best;
+ }
  async function runDetection(){
   if(!cameraOn||!model||detectorBusy||video.readyState<2)return;
-  const now=performance.now();if(now-lastDetect<interval())return;lastDetect=now;detectorBusy=true;
+  const now=performance.now();if(now-lastDetect<interval())return;
+  // Cuando aún no se ha adquirido el balón, no repite un escaneo global en cada fotograma.
+  if(!lastMeasurement&&lastFullScan>0&&now-lastFullScan<900&&!forceFullScan)return;
+  lastDetect=now;detectorBusy=true;
   const vw=video.videoWidth,vh=video.videoHeight;
   try{
    let predictions=[],origin={x:0,y:0},scaleX=1,scaleY=1;
-   const fullScan=forceFullScan||!lastMeasurement||lostCount>3||(now-lastFullScan>900);
+   const fullScan=forceFullScan||!lastMeasurement||(now-lastFullScan>1200);
    if(!fullScan&&lastMeasurement){
     predictTo(now);
     // Search a generous local window first; periodically scan the whole frame to reacquire.
@@ -214,24 +243,28 @@ input[type=range]{width:100%;accent-color:var(--green)}
     const modelW=ROI_SIZE,modelH=ROI_SIZE;
     roiCanvas.width=modelW;roiCanvas.height=modelH;
     roiCtx.drawImage(video,rx,ry,roiW,roiH,0,0,modelW,modelH);
-    predictions=await model.detect(roiCanvas,8,.16);
+    predictions=await model.detect(roiCanvas,20,.07);
     origin={x:rx,y:ry};scaleX=roiW/modelW;scaleY=roiH/modelH;
    }else{
     // Escaneo global reducido a 640 px de ancho: mucho menos cálculo que analizar 1080p.
     const scanH=Math.max(240,Math.round(vh*SCAN_W/vw));
     scanCanvas.width=SCAN_W;scanCanvas.height=scanH;
     scanCtx.drawImage(video,0,0,vw,vh,0,0,SCAN_W,scanH);
-    predictions=await model.detect(scanCanvas,12,.16);
+    predictions=await model.detect(scanCanvas,20,.07);
     origin={x:0,y:0};scaleX=vw/SCAN_W;scaleY=vh/scanH;lastFullScan=now;forceFullScan=false;
    }
    let found=chooseDetection(predictions,origin,scaleX,scaleY,now);
    // If ROI search fails, immediately fall back to a full-frame scan.
-   if(!found&&!fullScan){
+   if(!found&&!fullScan&&(now-lastFullScan>600||lostCount===0)){
     const scanH=Math.max(240,Math.round(vh*SCAN_W/vw));
     scanCanvas.width=SCAN_W;scanCanvas.height=scanH;
     scanCtx.drawImage(video,0,0,vw,vh,0,0,SCAN_W,scanH);
-    predictions=await model.detect(scanCanvas,12,.16);lastFullScan=now;
+    predictions=await model.detect(scanCanvas,20,.07);lastFullScan=now;
     found=chooseDetection(predictions,{x:0,y:0},vw/SCAN_W,vh/scanH,now);
+   }
+   // Si el escaneo general no lo ve, se prueban tres ventanas solapadas para ampliar el balón.
+   if(!found&&(fullScan||!lastMeasurement)){
+    found=await scanOverlappingTiles(now);
    }
    if(found){
     const t=performance.now();
@@ -246,6 +279,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
     target.x=found.x;target.y=found.y;
     smoothTarget.x+=(found.x-smoothTarget.x)*k;smoothTarget.y+=(found.y-smoothTarget.y)*k;
     lostCount=0;lastFound=Date.now();roiEnabled=true;
+    if(!ballWasVisible){alertBall();ballWasVisible=true;}
     $('found').textContent=Math.round(found.score*100)+'%';
     status('Balón localizado · seguimiento activo',true);
     if(smartZoom){
@@ -255,8 +289,9 @@ input[type=range]{width:100%;accent-color:var(--green)}
     }
    }else{
     lostCount++;
+    if(Date.now()-lastFound>1300)ballWasVisible=false;
     velocity.x*=.82;velocity.y*=.82;
-    if(lostCount>2)forceFullScan=true;
+    if(lostCount===3||lostCount%8===0)forceFullScan=true;
     if(Date.now()-lastFound>1200)setFound('Buscando');
    }
    const z=smartZoom?requestedZoom:zoom();
@@ -273,6 +308,8 @@ input[type=range]{width:100%;accent-color:var(--green)}
   const loop=async()=>{if(!cameraOn)return;await runDetection();detectionTimer=setTimeout(loop,0)};
   loop();
  }
+ $('alerts').onclick=()=>{alertsEnabled=!alertsEnabled;$('alerts').textContent='Avisos: '+(alertsEnabled?'activados':'desactivados');if(!alertsEnabled){$('alertBadge').classList.remove('show');}};
+ $('testAlert').onclick=()=>{prepareAudio();alertBall();};
  $('start').onclick=startCamera;
  $('stop').onclick=stopCamera;
  $('switch').onclick=async()=>{facing=facing==='environment'?'user':'environment';await startCamera()};
